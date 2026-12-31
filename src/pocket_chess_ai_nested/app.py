@@ -53,7 +53,7 @@ class StandaloneNodeApp(toga.App):
                 elif fn.endswith(('.txt', '.csv', '.json', '.db')):
                     dst = os.path.join(self.work_dir, fn)
                     if not os.path.exists(dst):
-                        shutil.copy2(os.path.join(bundle_dir, fn), dst)
+                        shutil.copyfile(os.path.join(bundle_dir, fn), dst)
             self._boot_log('Assets unpacked; running workflow')
             self.execute_and_render()
         except Exception as exc:
@@ -118,7 +118,7 @@ class StandaloneNodeApp(toga.App):
           <button onclick="window.location.href='https://local.bridge'+encodeURIComponent(JSON.stringify({{type:'ide_reset_state'}}))" style="background:#30363d;color:#fff;border:none;padding:8px 12px;border-radius:6px;">Reset State & Retry</button>
         </div>
         <pre id="bundle" style="background:#161b22;color:#ffa657;padding:10px;border-radius:6px;overflow-x:auto;font-size:11px;white-space:pre-wrap;">{raw_json}</pre>
-        <script>function copyBundle(){{const t=document.getElementById('bundle').innerText;if(navigator.clipboard)navigator.clipboard.writeText(t);alert('Debug bundle copied!');}}</script></body>"""
+        <script>function copyBundle(){{const t=document.getElementById('bundle').innerText;const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);if(navigator.clipboard)navigator.clipboard.writeText(t).catch(()=>{{}});alert('Debug bundle copied!');}}</script></body>"""
         self.webview.set_content('https://local.bridge', html)
 
     def execute_and_render(self, overrides=None):
