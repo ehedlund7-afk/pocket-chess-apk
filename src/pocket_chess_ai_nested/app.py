@@ -1,9 +1,9 @@
-import os, sys, io, gzip, json, glob, shutil, sqlite3, traceback, contextlib, urllib.parse
+import os, sys, io, gzip, asyncio, json, glob, shutil, sqlite3, traceback, contextlib, urllib.parse
 import toga
 from toga.style import Pack
 from toga.style.pack import COLUMN
 
-BRIDGE_JS = '<script>window.addEventListener("message",function(e){if(e.data)window.location.href="https://local.bridge"+encodeURIComponent(JSON.stringify(e.data));});</script>'
+BRIDGE_JS = '<script>window.__BRIDGE_QUEUE=window.__BRIDGE_QUEUE||[];window.addEventListener("message",function(e){if(e.data)window.__BRIDGE_QUEUE.push(e.data);});</script>'
 
 class StandaloneNodeApp(toga.App):
     def _boot_log(self, msg):
@@ -47,6 +47,10 @@ class StandaloneNodeApp(toga.App):
                 self._boot_log(f'on_navigation_starting note: {nav_e}')
             self.main_window.content = toga.Box(children=[self.webview], style=Pack(direction=COLUMN, flex=1))
             self.main_window.show()
+            try:
+                self.add_background_task(self._poll_bridge_queue)
+            except Exception:
+                asyncio.ensure_future(self._poll_bridge_queue(self))
         except Exception:
             self._boot_log('WebView init failed:\n' + traceback.format_exc())
             err_box = toga.MultilineTextInput(value=traceback.format_exc(), readonly=True, style=Pack(flex=1))
@@ -57,6 +61,7 @@ class StandaloneNodeApp(toga.App):
         self.webview.set_content('https://local.bridge', '<body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:20px;"><h3>Starting app & unpacking assets...</h3></body>')
         self._boot_log('WebView mounted')
         try:
+            self.session_overrides = {}
             self.work_dir = str(self.paths.data)
             os.makedirs(self.work_dir, exist_ok=True)
             os.chdir(self.work_dir)
@@ -89,6 +94,71 @@ class StandaloneNodeApp(toga.App):
         except Exception as exc:
             self._boot_log('STARTUP CRASH:\n' + traceback.format_exc())
             self.render_crash_report(exc, stage='Startup')
+
+    async def _poll_bridge_queue(self, widget=None, **kwargs):
+        while True:
+            await asyncio.sleep(0.15)
+            try:
+                raw = await self.webview.evaluate_javascript("JSON.stringify((window.__BRIDGE_QUEUE||[]).splice(0))")
+                if not raw:
+                    continue
+                if isinstance(raw, str):
+                    items = json.loads(raw)
+                    if isinstance(items, str):
+                        items = json.loads(items)
+                else:
+                    items = raw
+                for msg in (items or []):
+                    if isinstance(msg, dict):
+                        self._handle_bridge_msg(msg)
+            except Exception:
+                pass
+
+    async def _pick_input_file_for_field(self, field_name):
+        try:
+            picked = await self.dialog(toga.OpenFileDialog(title=f'Select file for {field_name}'))
+            if not picked:
+                return
+            src_path = str(picked)
+            fname = os.path.basename(src_path)
+            shutil.copyfile(src_path, os.path.join(self.work_dir, fname))
+            self.session_overrides[field_name] = fname
+            self.execute_and_render()
+        except Exception as e:
+            self.render_crash_report(e, stage='File Input Picker')
+
+    def _copy_to_android_clipboard(self, text):
+        try:
+            from java import jclass
+            Context = jclass('android.content.Context')
+            ClipData = jclass('android.content.ClipData')
+            act = self._impl.native
+            cm = act.getSystemService(Context.CLIPBOARD_SERVICE)
+            cm.setPrimaryClip(ClipData.newPlainText('VisualIDE', str(text)))
+        except Exception:
+            pass
+
+    def _handle_bridge_msg(self, msg):
+        try:
+            mtype = msg.get('type')
+            if mtype == 'ide_reset_state':
+                with sqlite3.connect('blocks.db') as conn:
+                    conn.execute('CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+                    conn.execute('DELETE FROM app_state')
+                self.session_overrides.clear()
+                self.execute_and_render({'move_uci': ''})
+            elif mtype == 'ide_field_update' and msg.get('field'):
+                self.session_overrides[msg['field']] = msg.get('value', '')
+                self.execute_and_render()
+            elif mtype == 'ide_run_inputs' and isinstance(msg.get('inputs'), dict):
+                self.session_overrides.update(msg['inputs'])
+                self.execute_and_render()
+            elif mtype == 'ide_pick_file' and msg.get('field'):
+                asyncio.ensure_future(self._pick_input_file_for_field(msg['field']))
+            elif mtype == 'ide_copy_text':
+                self._copy_to_android_clipboard(msg.get('text', ''))
+        except Exception as e:
+            self.render_crash_report(e, stage='WebView Bridge')
 
     def on_web_nav(self, widget, url, **kwargs):
         prefix = 'https://local.bridge'
@@ -152,22 +222,38 @@ class StandaloneNodeApp(toga.App):
         self.webview.set_content('https://local.bridge', html)
 
     def execute_and_render(self, overrides=None):
+        import time as _time, base64 as _b64
+        merged = dict(getattr(self, 'session_overrides', {}))
+        if overrides:
+            merged.update(overrides)
+        t0 = _time.time()
         out_io, err_io = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(out_io), contextlib.redirect_stderr(err_io):
                 from pocket_chess_ai_nested import workflow_engine
-                workflow_engine.run_workflow(overrides or {})
+                workflow_engine.run_workflow(merged)
         except (Exception, SystemExit) as exc:
-            self.render_crash_report(exc, stage='Workflow Execution', overrides=overrides, out_buf=out_io.getvalue(), err_buf=err_io.getvalue())
+            self.render_crash_report(exc, stage='Workflow Execution', overrides=merged, out_buf=out_io.getvalue(), err_buf=err_io.getvalue())
             return
-        html_files = sorted(glob.glob('*.html'), key=os.path.getmtime, reverse=True)
+        html_files = sorted([f for f in glob.glob('*.html') if os.path.getmtime(f) >= t0 - 1.0], key=os.path.getmtime, reverse=True)
+        if not html_files:
+            html_files = sorted(glob.glob('*.html'), key=os.path.getmtime, reverse=True)
         if html_files:
             with open(html_files[0], 'r', encoding='utf-8') as f:
                 html = f.read()
             self.webview.set_content('https://local.bridge', html + BRIDGE_JS)
-        else:
-            logs = (out_io.getvalue() + '\n' + err_io.getvalue()).strip().replace('<', '&lt;')
-            self.webview.set_content('https://local.bridge', f'<body style="background:#111;color:#fff;font-family:sans-serif;padding:20px;"><h3>Workflow Completed</h3><pre style="color:#8b949e;white-space:pre-wrap;">{logs}</pre></body>')
+            return
+        parts = ['<body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:16px;"><h3>Workflow Completed</h3>']
+        for img_f in sorted(glob.glob('*.png') + glob.glob('*.jpg'), key=os.path.getmtime, reverse=True)[:4]:
+            if os.path.getmtime(img_f) >= t0 - 2.0:
+                mime = 'image/png' if img_f.endswith('.png') else 'image/jpeg'
+                b64 = _b64.b64encode(open(img_f, 'rb').read()).decode('ascii')
+                parts.append(f'<div style="margin:10px 0;"><div style="font-size:12px;color:#8b949e;">{img_f}</div><img src="data:{mime};base64,{b64}" style="max-width:100%;border-radius:8px;border:1px solid #30363d;"/></div>')
+        logs = (out_io.getvalue() + '\n' + err_io.getvalue()).strip().replace('&', '&amp;').replace('<', '&lt;')
+        if logs:
+            parts.append(f'<pre style="background:#161b22;padding:12px;border-radius:8px;color:#7ee787;white-space:pre-wrap;font-size:12px;">{logs}</pre>')
+        parts.append('</body>' + BRIDGE_JS)
+        self.webview.set_content('https://local.bridge', ''.join(parts))
 
 def main():
     return StandaloneNodeApp('Pocket Chess AI (Nested)', 'org.visualide.pocket_chess_ai_nested')
