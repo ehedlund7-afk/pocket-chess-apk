@@ -11,8 +11,7 @@ class StandaloneNodeApp(toga.App):
             try:
                 os.makedirs(os.path.dirname(p), exist_ok=True)
                 with open(p, 'a', encoding='utf-8') as f:
-                    f.write(msg + '
-')
+                    f.write(msg + '\n')
             except Exception:
                 pass
 
@@ -27,13 +26,13 @@ class StandaloneNodeApp(toga.App):
                 self._boot_log(f'on_navigation_starting note: {nav_e}')
             self.main_window.content = toga.Box(children=[self.webview], style=Pack(direction=COLUMN, flex=1))
             self.main_window.show()
-        except Exception as wv_e:
-            self._boot_log('WebView init failed:
-' + traceback.format_exc())
+        except Exception:
+            self._boot_log('WebView init failed:\n' + traceback.format_exc())
             err_box = toga.MultilineTextInput(value=traceback.format_exc(), readonly=True, style=Pack(flex=1))
             self.main_window.content = toga.Box(children=[err_box], style=Pack(direction=COLUMN, flex=1))
             self.main_window.show()
             return
+
         self.webview.set_content('https://local.bridge', '<body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:20px;"><h3>Starting app & unpacking assets...</h3></body>')
         self._boot_log('WebView mounted')
         try:
@@ -58,8 +57,7 @@ class StandaloneNodeApp(toga.App):
             self._boot_log('Assets unpacked; running workflow')
             self.execute_and_render()
         except Exception as exc:
-            self._boot_log('STARTUP CRASH:
-' + traceback.format_exc())
+            self._boot_log('STARTUP CRASH:\n' + traceback.format_exc())
             self.render_crash_report(exc, stage='Startup')
 
     def on_web_nav(self, widget, url, **kwargs):

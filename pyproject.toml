@@ -11,7 +11,7 @@ formal_name = 'Pocket Chess AI (Nested)'
 description = "Standalone app compiled from Visual Python Node IDE"
 sources = ["src/pocket_chess_ai_nested"]
 requires = [
-    "toga-android>=0.4.5"
+    "toga>=0.4.5"
 ]
 
 [tool.briefcase.app.pocket_chess_ai_nested.android]
