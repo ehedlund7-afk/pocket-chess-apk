@@ -1,0 +1,145 @@
+import os, sys, io, gzip, json, glob, shutil, sqlite3, traceback, contextlib, urllib.parse
+import toga
+from toga.style import Pack
+from toga.style.pack import COLUMN
+
+BRIDGE_JS = '<script>window.addEventListener("message",function(e){if(e.data)window.location.href="https://local.bridge"+encodeURIComponent(JSON.stringify(e.data));});</script>'
+
+class StandaloneNodeApp(toga.App):
+    def _boot_log(self, msg):
+        for p in (os.path.join(str(self.paths.logs), 'boot_trace.txt'), '/sdcard/Download/pocket_chess_boot.txt'):
+            try:
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, 'a', encoding='utf-8') as f:
+                    f.write(msg + '
+')
+            except Exception:
+                pass
+
+    def startup(self):
+        self._boot_log('=== STARTUP BEGIN ===')
+        self.main_window = toga.MainWindow(title='Pocket Chess AI (Nested)')
+        try:
+            self.webview = toga.WebView(style=Pack(flex=1))
+            try:
+                self.webview.on_navigation_starting = self.on_web_nav
+            except Exception as nav_e:
+                self._boot_log(f'on_navigation_starting note: {nav_e}')
+            self.main_window.content = toga.Box(children=[self.webview], style=Pack(direction=COLUMN, flex=1))
+            self.main_window.show()
+        except Exception as wv_e:
+            self._boot_log('WebView init failed:
+' + traceback.format_exc())
+            err_box = toga.MultilineTextInput(value=traceback.format_exc(), readonly=True, style=Pack(flex=1))
+            self.main_window.content = toga.Box(children=[err_box], style=Pack(direction=COLUMN, flex=1))
+            self.main_window.show()
+            return
+        self.webview.set_content('https://local.bridge', '<body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:20px;"><h3>Starting app & unpacking assets...</h3></body>')
+        self._boot_log('WebView mounted')
+        try:
+            self.work_dir = str(self.paths.data)
+            os.makedirs(self.work_dir, exist_ok=True)
+            os.chdir(self.work_dir)
+            self._boot_log(f'work_dir={self.work_dir}')
+            bundle_dir = os.path.dirname(__file__)
+            if bundle_dir not in sys.path:
+                sys.path.insert(0, bundle_dir)
+            for fn in os.listdir(bundle_dir):
+                self._boot_log(f'asset: {fn}')
+                if fn.endswith('.db.gz'):
+                    dst = os.path.join(self.work_dir, fn[:-3])
+                    if not os.path.exists(dst):
+                        with gzip.open(os.path.join(bundle_dir, fn), 'rb') as f_in, open(dst, 'wb') as f_out:
+                            shutil.copyfileobj(f_in, f_out)
+                elif fn.endswith(('.txt', '.csv', '.json', '.db')):
+                    dst = os.path.join(self.work_dir, fn)
+                    if not os.path.exists(dst):
+                        shutil.copy2(os.path.join(bundle_dir, fn), dst)
+            self._boot_log('Assets unpacked; running workflow')
+            self.execute_and_render()
+        except Exception as exc:
+            self._boot_log('STARTUP CRASH:
+' + traceback.format_exc())
+            self.render_crash_report(exc, stage='Startup')
+
+    def on_web_nav(self, widget, url, **kwargs):
+        prefix = 'https://local.bridge'
+        if url.startswith(prefix):
+            raw = urllib.parse.unquote(url[len(prefix):])
+            try:
+                msg = json.loads(raw)
+                if msg.get('type') == 'ide_reset_state':
+                    with sqlite3.connect('blocks.db') as conn:
+                        conn.execute('CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+                        conn.execute('DELETE FROM app_state')
+                    self.execute_and_render({'move_uci': ''})
+                elif msg.get('type') == 'ide_field_update' and msg.get('field'):
+                    self.execute_and_render({msg['field']: msg.get('value', '')})
+            except Exception as e:
+                self.render_crash_report(e, stage='WebView Bridge')
+            return False
+        return True
+
+    def render_crash_report(self, exc, stage='Runtime', overrides=None, out_buf='', err_buf=''):
+        tb = traceback.format_exc()
+        node_crash = None
+        if '__NODE_CRASH_JSON__' in err_buf:
+            clean_err, blob = err_buf.split('__NODE_CRASH_JSON__', 1)
+            err_buf = clean_err.strip()
+            try:
+                node_crash = json.loads(blob.splitlines()[0])
+            except Exception:
+                pass
+        bundle = {
+            'app_name': 'Pocket Chess AI (Nested)',
+            'stage': stage,
+            'python': sys.version,
+            'platform': sys.platform,
+            'work_dir': getattr(self, 'work_dir', ''),
+            'files': os.listdir('.') if os.path.exists('.') else [],
+            'overrides': overrides or {},
+            'node_crash': node_crash,
+            'stdout': out_buf[-4000:],
+            'stderr': err_buf[-4000:],
+            'traceback': tb,
+        }
+        try:
+            log_dir = str(self.paths.logs)
+            os.makedirs(log_dir, exist_ok=True)
+            with open(os.path.join(log_dir, 'last_crash.json'), 'w', encoding='utf-8') as f:
+                json.dump(bundle, f, indent=2)
+        except Exception:
+            pass
+        summary = f"{node_crash.get('block_id')} ({node_crash.get('node_id')}): {node_crash.get('error')}" if node_crash else f"{type(exc).__name__}: {exc}"
+        raw_json = json.dumps(bundle, indent=2).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+        html = f"""<body style="background:#0d1117;color:#f0f6fc;font-family:sans-serif;padding:14px;">
+        <h3 style="color:#ff7b72;margin:0 0 6px;">APK Crash ({stage})</h3>
+        <div style="background:#161b22;border:1px solid #f85149;padding:10px;border-radius:6px;margin-bottom:10px;font-size:13px;">{summary}</div>
+        <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <button onclick="copyBundle()" style="background:#238636;color:#fff;border:none;padding:8px 12px;border-radius:6px;font-weight:bold;">Copy Debug Bundle</button>
+          <button onclick="window.location.href='https://local.bridge'+encodeURIComponent(JSON.stringify({{type:'ide_reset_state'}}))" style="background:#30363d;color:#fff;border:none;padding:8px 12px;border-radius:6px;">Reset State & Retry</button>
+        </div>
+        <pre id="bundle" style="background:#161b22;color:#ffa657;padding:10px;border-radius:6px;overflow-x:auto;font-size:11px;white-space:pre-wrap;">{raw_json}</pre>
+        <script>function copyBundle(){{const t=document.getElementById('bundle').innerText;if(navigator.clipboard)navigator.clipboard.writeText(t);alert('Debug bundle copied!');}}</script></body>"""
+        self.webview.set_content('https://local.bridge', html)
+
+    def execute_and_render(self, overrides=None):
+        out_io, err_io = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out_io), contextlib.redirect_stderr(err_io):
+                from pocket_chess_ai_nested import workflow_engine
+                workflow_engine.run_workflow(overrides or {})
+        except (Exception, SystemExit) as exc:
+            self.render_crash_report(exc, stage='Workflow Execution', overrides=overrides, out_buf=out_io.getvalue(), err_buf=err_io.getvalue())
+            return
+        html_files = sorted(glob.glob('*.html'), key=os.path.getmtime, reverse=True)
+        if html_files:
+            with open(html_files[0], 'r', encoding='utf-8') as f:
+                html = f.read()
+            self.webview.set_content('https://local.bridge', html + BRIDGE_JS)
+        else:
+            logs = (out_io.getvalue() + '\n' + err_io.getvalue()).strip().replace('<', '&lt;')
+            self.webview.set_content('https://local.bridge', f'<body style="background:#111;color:#fff;font-family:sans-serif;padding:20px;"><h3>Workflow Completed</h3><pre style="color:#8b949e;white-space:pre-wrap;">{logs}</pre></body>')
+
+def main():
+    return StandaloneNodeApp('Pocket Chess AI (Nested)', 'org.visualide.pocket_chess_ai_nested')

@@ -1,0 +1,17 @@
+[tool.briefcase]
+project_name = 'Pocket Chess AI (Nested)'
+bundle = "org.visualide"
+version = "0.1.0"
+url = "https://github.compocket_chess_ai_nested"
+license = "MIT"
+author = "Visual IDE User"
+author_email = "user@example.com"
+
+[tool.briefcase.app.pocket_chess_ai_nested]
+formal_name = 'Pocket Chess AI (Nested)'
+description = "Standalone app compiled from Visual Python Node IDE"
+sources = ["src/pocket_chess_ai_nested"]
+requires = [
+    "toga-android>=0.4.5"
+]
+
