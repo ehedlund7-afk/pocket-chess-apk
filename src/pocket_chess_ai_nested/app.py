@@ -15,20 +15,61 @@ class StandaloneNodeApp(toga.App):
             except Exception:
                 pass
 
-    async def pick_external_db(self, widget, **kwargs):
+    def import_db_from_path(self, src_path):
         try:
-            picked = await self.main_window.open_file_dialog(
-                title='Select External Database (.db)',
-                file_types=['db', 'sqlite', 'sqlite3'],
-            )
-            if not picked:
-                return
-            src_path = str(picked)
+            src_path = str(src_path).strip()
+            if not os.path.isfile(src_path):
+                raise FileNotFoundError(f'Database file not found or inaccessible: {src_path}')
             fname = os.path.basename(src_path)
             dst_path = os.path.join(self.work_dir, fname)
-            self.webview.set_content('https://local.bridge', f'<body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:20px;"><h3>Importing {fname}...</h3></body>')
             shutil.copyfile(src_path, dst_path)
             self.execute_and_render()
+        except Exception as exc:
+            self.render_crash_report(exc, stage='Load External DB')
+
+    async def pick_external_db(self, widget=None, **kwargs):
+        try:
+            found = []
+            search_dirs = [
+                '/sdcard/Download',
+                '/storage/emulated/0/Download',
+                '/sdcard/Documents',
+                '/sdcard/Android/data/org.visualide.pocket_chess_ai_nested/files',
+            ]
+            seen = set()
+            for d in search_dirs:
+                try:
+                    if os.path.isdir(d):
+                        for fn in sorted(os.listdir(d)):
+                            if fn.endswith(('.db', '.sqlite', '.sqlite3')) and fn not in seen:
+                                seen.add(fn)
+                                full_p = os.path.join(d, fn)
+                                sz_mb = round(os.path.getsize(full_p) / (1024 * 1024), 1)
+                                found.append((fn, full_p, sz_mb))
+                except Exception:
+                    pass
+            rows_html = ''.join(
+                f'<div style="display:flex;justify-content:space-between;align-items:center;background:#161b22;border:1px solid #30363d;padding:10px;border-radius:8px;margin-bottom:8px;">'
+                f'<div><b>{fn}</b><div style="font-size:11px;color:#8b949e;">{sz} MB - {fp}</div></div>'
+                f'<button onclick="importPath({json.dumps(fp)})" style="background:#238636;color:#fff;border:none;padding:8px 12px;border-radius:6px;font-weight:bold;">Import</button></div>'
+                for fn, fp, sz in found
+            ) or '<div style="color:#8b949e;font-size:12px;margin-bottom:10px;">No .db files auto-detected in Downloads yet (Android Scoped Storage may hide non-media files until copied to Android/data/org.visualide.pocket_chess_ai_nested/files/).</div>'
+            html = (
+                '<body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:16px;">'
+                '<h3 style="margin:0 0 8px;">Load External Database (.db)</h3>'
+                '<p style="font-size:12px;color:#8b949e;line-height:1.4;">Import a large SQLite database (such as <code>gm_positions.db</code>) into app storage without bundling it in the APK.</p>'
+                + rows_html +
+                '<div style="background:#161b22;border:1px solid #30363d;padding:12px;border-radius:8px;margin-top:10px;">'
+                '<div style="font-size:12px;font-weight:bold;margin-bottom:6px;">Or enter full file path:</div>'
+                '<input id="db-path-inp" type="text" value="/sdcard/Android/data/org.visualide.pocket_chess_ai_nested/files/gm_positions.db" style="width:100%;padding:8px;border-radius:6px;border:1px solid #30363d;background:#0d1117;color:#e6edf3;font-size:12px;margin-bottom:8px;"/>'
+                '<div style="display:flex;gap:8px;">'
+                '<button onclick="importPath(document.getElementById(\'db-path-inp\').value)" style="flex:1;background:#2f81f7;color:#fff;border:none;padding:8px 12px;border-radius:6px;font-weight:bold;">Import Path</button>'
+                '<button onclick="window.postMessage({type:\'ide_rerender\'},\'*\')" style="background:#30363d;color:#fff;border:none;padding:8px 12px;border-radius:6px;">Cancel</button>'
+                '</div></div>'
+                '<script>function importPath(p){document.body.innerHTML=\'<h3 style="padding:20px;color:#e6edf3;">Copying \'+p+\'...</h3>\';window.postMessage({type:\'ide_import_db_path\',path:p},\'*\');}</script>'
+                '</body>' + BRIDGE_JS
+            )
+            self.webview.set_content('https://local.bridge', html)
         except Exception as exc:
             self.render_crash_report(exc, stage='Load External DB')
 
@@ -157,6 +198,10 @@ class StandaloneNodeApp(toga.App):
                 asyncio.ensure_future(self._pick_input_file_for_field(msg['field']))
             elif mtype == 'ide_copy_text':
                 self._copy_to_android_clipboard(msg.get('text', ''))
+            elif mtype == 'ide_import_db_path' and msg.get('path'):
+                self.import_db_from_path(msg['path'])
+            elif mtype == 'ide_rerender':
+                self.execute_and_render()
         except Exception as e:
             self.render_crash_report(e, stage='WebView Bridge')
 
