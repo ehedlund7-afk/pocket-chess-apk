@@ -1,11 +1,10 @@
 [tool.briefcase]
-project_name = 'Pocket Chess AI (Nested)'
+project_name = "pocket-chess-ai-nested"
 bundle = "org.visualide"
 version = "0.1.0"
-url = "https://github.compocket_chess_ai_nested"
+url = "https://github.com"
 license = "MIT"
-author = "Visual IDE User"
-author_email = "user@example.com"
+authors = [{name = "Visual IDE User", email = "user@example.com"}]
 
 [tool.briefcase.app.pocket_chess_ai_nested]
 formal_name = 'Pocket Chess AI (Nested)'
@@ -15,3 +14,8 @@ requires = [
     "toga-android>=0.4.5"
 ]
 
+[tool.briefcase.app.pocket_chess_ai_nested.android]
+build_gradle_dependencies = [
+    "androidx.appcompat:appcompat:1.7.0",
+    "com.google.android.material:material:1.12.0",
+]
