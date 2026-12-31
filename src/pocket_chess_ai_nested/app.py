@@ -66,7 +66,30 @@ class StandaloneNodeApp(toga.App):
                 '<button onclick="importPath(document.getElementById(\'db-path-inp\').value)" style="flex:1;background:#2f81f7;color:#fff;border:none;padding:8px 12px;border-radius:6px;font-weight:bold;">Import Path</button>'
                 '<button onclick="window.postMessage({type:\'ide_rerender\'},\'*\')" style="background:#30363d;color:#fff;border:none;padding:8px 12px;border-radius:6px;">Cancel</button>'
                 '</div></div>'
-                '<script>function importPath(p){document.body.innerHTML=\'<h3 style="padding:20px;color:#e6edf3;">Copying \'+p+\'...</h3>\';window.postMessage({type:\'ide_import_db_path\',path:p},\'*\');}</script>'
+                '<div style="background:#161b22;border:1px solid #30363d;padding:12px;border-radius:8px;margin-top:10px;">'
+                '<div style="font-size:12px;font-weight:bold;margin-bottom:6px;">Or pick directly from Downloads (Scoped Storage Safe):</div>'
+                '<input id="db-file-inp" type="file" style="width:100%;color:#e6edf3;font-size:12px;margin-bottom:8px;" onchange="streamPickedFile(this.files[0])"/>'
+                '<div id="stream-prog" style="font-size:11px;color:#7ee787;"></div>'
+                '</div>'
+                '<script>'
+                'function importPath(p){document.body.innerHTML=\'<h3 style="padding:20px;color:#e6edf3;">Copying \'+p+\'...</h3>\';window.postMessage({type:\'ide_import_db_path\',path:p},\'*\');}'
+                'async function streamPickedFile(file){'
+                'if(!file)return;'
+                'const prog=document.getElementById(\'stream-prog\');'
+                'const CHUNK=512*1024;'
+                'const total=Math.ceil(file.size/CHUNK);'
+                'window.postMessage({type:\'ide_stream_db_start\',name:file.name},\'*\');'
+                'for(let i=0;i<total;i++){'
+                'const slice=file.slice(i*CHUNK,(i+1)*CHUNK);'
+                'const buf=await slice.arrayBuffer();'
+                'let bin=\'\',bytes=new Uint8Array(buf);'
+                'for(let j=0;j<bytes.length;j++)bin+=String.fromCharCode(bytes[j]);'
+                'window.postMessage({type:\'ide_stream_db_chunk\',name:file.name,b64:btoa(bin),done:(i===total-1)},\'*\');'
+                'prog.textContent=\'Importing \'+file.name+\': \'+Math.round(((i+1)/total)*100)+\'%\';'
+                'await new Promise(r=>setTimeout(r,20));'
+                '}'
+                '}'
+                '</script>'
                 '</body>' + BRIDGE_JS
             )
             self.webview.set_content('https://local.bridge', html)
@@ -202,6 +225,17 @@ class StandaloneNodeApp(toga.App):
                 self.import_db_from_path(msg['path'])
             elif mtype == 'ide_rerender':
                 self.execute_and_render()
+            elif mtype == 'ide_stream_db_start' and msg.get('name'):
+                open(os.path.join(self.work_dir, os.path.basename(msg['name']) + '.part'), 'wb').close()
+            elif mtype == 'ide_stream_db_chunk' and msg.get('name'):
+                import base64 as _b64
+                fn = os.path.basename(msg['name'])
+                part_p = os.path.join(self.work_dir, fn + '.part')
+                with open(part_p, 'ab') as _fout:
+                    _fout.write(_b64.b64decode(msg.get('b64', '')))
+                if msg.get('done'):
+                    os.replace(part_p, os.path.join(self.work_dir, fn))
+                    self.execute_and_render()
         except Exception as e:
             self.render_crash_report(e, stage='WebView Bridge')
 
