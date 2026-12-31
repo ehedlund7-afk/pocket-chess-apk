@@ -15,9 +15,30 @@ class StandaloneNodeApp(toga.App):
             except Exception:
                 pass
 
+    async def pick_external_db(self, widget, **kwargs):
+        try:
+            picked = await self.main_window.open_file_dialog(
+                title='Select External Database (.db)',
+                file_types=['db', 'sqlite', 'sqlite3'],
+            )
+            if not picked:
+                return
+            src_path = str(picked)
+            fname = os.path.basename(src_path)
+            dst_path = os.path.join(self.work_dir, fname)
+            self.webview.set_content('https://local.bridge', f'<body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:20px;"><h3>Importing {fname}...</h3></body>')
+            shutil.copyfile(src_path, dst_path)
+            self.execute_and_render()
+        except Exception as exc:
+            self.render_crash_report(exc, stage='Load External DB')
+
     def startup(self):
         self._boot_log('=== STARTUP BEGIN ===')
         self.main_window = toga.MainWindow(title='Pocket Chess AI (Nested)')
+        try:
+            self.commands.add(toga.Command(self.pick_external_db, text='Load External DB (.db)', group=toga.Group.FILE))
+        except Exception as cmd_e:
+            self._boot_log(f'Command menu note: {cmd_e}')
         try:
             self.webview = toga.WebView(style=Pack(flex=1))
             try:
@@ -39,6 +60,15 @@ class StandaloneNodeApp(toga.App):
             self.work_dir = str(self.paths.data)
             os.makedirs(self.work_dir, exist_ok=True)
             os.chdir(self.work_dir)
+            ext_dir = '/sdcard/Android/data/org.visualide.pocket_chess_ai_nested/files'
+            if os.path.isdir(ext_dir):
+                for efn in os.listdir(ext_dir):
+                    dst = os.path.join(self.work_dir, efn)
+                    if not os.path.exists(dst):
+                        try:
+                            os.symlink(os.path.join(ext_dir, efn), dst)
+                        except Exception:
+                            shutil.copyfile(os.path.join(ext_dir, efn), dst)
             self._boot_log(f'work_dir={self.work_dir}')
             bundle_dir = os.path.dirname(__file__)
             if bundle_dir not in sys.path:

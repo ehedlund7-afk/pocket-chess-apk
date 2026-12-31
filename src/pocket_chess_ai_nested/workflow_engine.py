@@ -449,10 +449,10 @@ def render_chess_html(fen: Any, output_path: str = 'chess_board.html') -> None:
     board = stepB(board, chosen, getEpRc());
     if (promoCh) board.at(chosen.at(2)).splice(chosen.at(3), 1, promoCh);
     turn = (PLAYER_SIDE === "w") ? "b" : "w"; sel = null; draw();
-    if (window.parent && window.parent !== window) {{
+    if (true) {{
       locked = true;
       document.getElementById("status").textContent = "⏳ Engine thinking...";
-      window.parent.postMessage({{ type: "ide_field_update", field: "move_uci", value: lastMove, autoRun: true }}, "*");
+      window.postMessage({{ type: "ide_field_update", field: "move_uci", value: lastMove, autoRun: true }}, "*");
     }}
   }}
 
@@ -504,57 +504,57 @@ def render_chess_html(fen: Any, output_path: str = 'chess_board.html') -> None:
     document.getElementById("flip-btn").textContent = PLAYER_SIDE === "b" ? "🔄 Play as White" : "🔄 Play as Black";
     document.getElementById("aivai-btn").textContent = isAiVsAi ? "⏹ Stop AI vs AI" : "🤖 Engine vs Engine";
     document.getElementById("fen-out").textContent = toFen();
-    if (isAiVsAi && !IS_REP_DRAW && allLegal.length > 0 && !locked && window.parent && window.parent !== window) {{
+    if (isAiVsAi && !IS_REP_DRAW && allLegal.length > 0 && !locked && true) {{
       locked = true;
       setTimeout(() => {{
         if (PLAYER_SIDE === "none") {{
           document.getElementById("status").textContent = "🤖 Engine (" + (wt ? "White" : "Black") + ") thinking...";
-          window.parent.postMessage({{ type: "ide_field_update", field: "move_uci", value: "ai_step", autoRun: true }}, "*");
+          window.postMessage({{ type: "ide_field_update", field: "move_uci", value: "ai_step", autoRun: true }}, "*");
         }}
       }}, 650);
     }}
   }}
 
   function newGame() {{
-    if (window.parent && window.parent !== window) window.parent.postMessage({{ type: "ide_reset_state" }}, "*");
+    if (true) window.postMessage({{ type: "ide_reset_state" }}, "*");
     else {{ loadFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"); lastMove = ""; sel = null; draw(); }}
   }}
 
   function flipSide() {{
     const cmd = (PLAYER_SIDE === "w") ? "flip_black" : "flip_white";
-    if (window.parent && window.parent !== window) {{
+    if (true) {{
       locked = true;
       document.getElementById("status").textContent = "🔄 Switching sides...";
-      window.parent.postMessage({{ type: "ide_field_update", field: "move_uci", value: cmd, autoRun: true }}, "*");
+      window.postMessage({{ type: "ide_field_update", field: "move_uci", value: cmd, autoRun: true }}, "*");
     }}
   }}
 
   function toggleAiVsAi() {{
     const cmd = (PLAYER_SIDE === "none") ? (flipped ? "flip_black" : "flip_white") : "ai_vs_ai";
-    if (window.parent && window.parent !== window) {{
+    if (true) {{
       locked = true;
       document.getElementById("status").textContent = (PLAYER_SIDE === "none") ? "⏹ Stopping AI vs AI..." : "🤖 Starting Engine vs Engine...";
-      window.parent.postMessage({{ type: "ide_field_update", field: "move_uci", value: cmd, autoRun: true }}, "*");
+      window.postMessage({{ type: "ide_field_update", field: "move_uci", value: cmd, autoRun: true }}, "*");
     }}
   }}
 
   function copyFen() {{ navigator.clipboard.writeText(toFen()); alert("FEN copied!"); }}
   function suggestRepertoire() {{
     if (locked) return;
-    if (window.parent && window.parent !== window) {{
+    if (true) {{
       locked = true;
       document.getElementById("status").textContent = "📖 Checking repertoire...";
-      window.parent.postMessage({{ type: "ide_field_update", field: "move_uci", value: "suggest", autoRun: true }}, "*");
+      window.postMessage({{ type: "ide_field_update", field: "move_uci", value: "suggest", autoRun: true }}, "*");
     }}
   }}
   const _ts = document.getElementById("theme-sel");
   if (_ts && ACTIVE_THEME) _ts.value = ACTIVE_THEME;
   function setTheme(val) {{
     if (locked) return;
-    if (window.parent && window.parent !== window) {{
+    if (true) {{
       locked = true;
       document.getElementById("status").textContent = "🎯 Starting themed game...";
-      window.parent.postMessage({{ type: "ide_field_update", field: "move_uci", value: "theme:" + val, autoRun: true }}, "*");
+      window.postMessage({{ type: "ide_field_update", field: "move_uci", value: "theme:" + val, autoRun: true }}, "*");
     }}
   }}
   loadFen(INIT_FEN); draw();
