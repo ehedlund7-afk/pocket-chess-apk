@@ -11,10 +11,11 @@ formal_name = 'Pocket Chess AI (Nested)'
 description = "Standalone app compiled from Visual Python Node IDE"
 sources = ["src/pocket_chess_ai_nested"]
 requires = [
-    "toga>=0.4.5"
+    
 ]
 
 [tool.briefcase.app.pocket_chess_ai_nested.android]
+requires = ["toga-android>=0.4.5"]
 build_gradle_dependencies = [
     "androidx.appcompat:appcompat:1.7.0",
     "com.google.android.material:material:1.12.0",
