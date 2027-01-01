@@ -252,6 +252,24 @@ def render_chess_html(fen: Any, output_path: str = 'chess_board.html') -> None:
             if rt and rt[0]: active_theme = rt[0]
     except Exception:
         pass
+    gm_banner_txt = ''
+    try:
+        import os as _os
+        if _os.path.exists('gm_positions.db'):
+            _pts = clean_fen.split()
+            if len(_pts) >= 2:
+                _gkey = f'{_pts[0]} {_pts[1]}'
+                with sqlite3.connect('gm_positions.db') as _gconn:
+                    _grow = _gconn.execute('SELECT games, sample, top_next FROM gm_pos WHERE fen_rows = ?', (_gkey,)).fetchone()
+                if _grow and int(_grow[0] or 0) > 0:
+                    _gcnt = int(_grow[0])
+                    _gsamp = (_grow[1] or '').strip()
+                    _gtop = (_grow[2] or '').strip()
+                    gm_banner_txt = f'🏛️ GM Database: {_gcnt:,} master game{"s" if _gcnt != 1 else ""}' + (f' • Top: {_gtop}' if _gtop else '') + (f'\n📜 Sample: {_gsamp}' if _gsamp else '')
+    except Exception:
+        pass
+    if gm_banner_txt:
+        commentary_txt = (gm_banner_txt + ('\n\n' + commentary_txt if commentary_txt else '')).strip()
     html = f'''<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chess Board</title>
