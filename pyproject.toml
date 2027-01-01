@@ -16,6 +16,7 @@ requires = [
 
 [tool.briefcase.app.pocket_chess_ai_nested.android]
 requires = ["toga-android>=0.4.5"]
+manifest_extra_content = """<application android:usesCleartextTraffic="true" />"""
 build_gradle_dependencies = [
     "androidx.appcompat:appcompat:1.7.0",
     "com.google.android.material:material:1.12.0",
